@@ -251,6 +251,12 @@ void Inventory::BuildSOCacheMessages(
             continue;
         }
 
+        // don't add items that are created casketed (rio2022 caskets)
+        if (GetCasketId(*item) && !state.items.contains(itemId))
+        {
+            continue;
+        }
+
         CSOEconItem econItem;
         item->ToCSOEconItem(econItem, AccountId(), m_itemSchema, m_oldProtocol);
 
@@ -499,6 +505,12 @@ void Inventory::BuildCacheSubscription(CMsgSOCacheSubscribed &message, int level
         {
             if (server && !pair.second.HasEquips())
             {
+                continue;
+            }
+
+            if (GetCasketId(pair.second))
+            {
+                // don't add casketed items
                 continue;
             }
 
@@ -959,6 +971,31 @@ static void EmbedStorageReference(InventoryModify &modify, Item &item, uint64_t 
     modify.SetItemAttribute(item, AttributeDefIndex::CasketIdHigh, high);
 
     modify.RemoveItemEquips(item);
+}
+
+InventoryChangeMessages Inventory::LoadCasketContents(uint64_t casketId)
+{
+    if (!m_clientCache.subscribed)
+    {
+        return {};
+    }
+
+    InventoryChangeMessages messages;
+
+    for (const auto &[itemId, item] : m_items)
+    {
+        if (m_clientCache.items.contains(itemId) || GetCasketId(item) != casketId)
+        {
+            continue;
+        }
+
+        CSOEconItem econItem;
+        item.ToCSOEconItem(econItem, AccountId(), m_itemSchema, m_oldProtocol);
+        ToSingleObject(messages.client.created.emplace_back(), SOTypeItem, econItem);
+        m_clientCache.items.insert(itemId);
+    }
+
+    return messages;
 }
 
 InventoryChangeMessages Inventory::CasketItemAdd(uint64_t casketId, uint64_t itemId)

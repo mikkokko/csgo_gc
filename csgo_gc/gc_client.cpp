@@ -954,6 +954,9 @@ void ClientGC::ProcessCasketItemLoadContents(GCMessageRead &messageRead)
         return;
     }
 
+    InventoryChangeMessages contents = m_inventory.LoadCasketContents(message.casket_item_id());
+    SendInventoryChangeMessages(contents);
+
     CMsgGCItemCustomizationNotification notification;
     notification.set_request(k_EGCItemCustomizationNotification_CasketContents);
     notification.add_item_id(message.casket_item_id());

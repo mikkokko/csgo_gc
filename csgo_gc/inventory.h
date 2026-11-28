@@ -48,6 +48,7 @@ public:
     InventoryChangeMessages NameItem(uint64_t nameTagId, uint64_t itemId, std::string_view name);
     InventoryChangeMessages NameBaseItem(uint64_t nameTagId, uint32_t defIndex, std::string_view name);
     InventoryChangeMessages RemoveItemName(uint64_t itemId);
+    InventoryChangeMessages LoadCasketContents(uint64_t casketId);
     InventoryChangeMessages CasketItemAdd(uint64_t casketId, uint64_t itemId);
     InventoryChangeMessages CasketItemExtract(uint64_t casketId, uint64_t itemId);
     InventoryChangeMessages CraftItem(std::span<const uint64_t> inputItemIds, uint64_t &outputItemId);
