@@ -25,6 +25,7 @@ Missing inventory features (trade ups, souvenirs, StatTrak swaps, etc.) are plan
 - Back up your existing launcher executables as they'll be overwritten (i.e. csgo.exe, srcds.exe, csgo_linux64, etc.)
 - Extract the contents of the downloaded archive to your game directory, replace the executables when prompted
 - Launch the game. If you get the annoying VAC message box, launch the game with the -steam argument
+- Windows 7 users: Install SP1 and [KB2533623](https://support.microsoft.com/help/2533623) or a later update that includes it before using the release build
 - macOS users: The release binaries are not notarized, so if you're using them, you'll have to deal with that somehow
 
 ## Inventory editing

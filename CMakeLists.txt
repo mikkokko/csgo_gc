@@ -61,6 +61,18 @@ else()
     endif()
 endif()
 
+if (VCPKG_TARGET_TRIPLET STREQUAL "x86-windows-static-win7")
+    if (NOT IS_32BIT OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" OR NOT MSVC_VERSION EQUAL 1944)
+        message(FATAL_ERROR "The Windows 7 release requires x86 MSVC 14.44 (VS 2022 17.14, v143)")
+    endif()
+endif()
+
 add_subdirectory(csgo_gc)
 add_subdirectory(launcher)
 add_subdirectory(steamworks)
+
+if (VCPKG_TARGET_TRIPLET STREQUAL "x86-windows-static-win7")
+    foreach(target IN ITEMS csgo_gc csgo srcds)
+        target_compile_definitions(${target} PRIVATE WINVER=0x0601 _WIN32_WINNT=0x0601)
+    endforeach()
+endif()

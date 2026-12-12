@@ -8,7 +8,7 @@ on:
 
 jobs:
   build:
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'windows-latest' && 'windows-2022' || matrix.os }}
 
     env:
       SCCACHE_GHA_ENABLED: "true"
@@ -49,7 +49,7 @@ jobs:
         path: |
           ${{ github.workspace }}/build/vcpkg_installed
           ${{ github.workspace }}/build_ds/vcpkg_installed
-        key: vcpkg-${{ matrix.os }}-${{ steps.runner-image.outputs.version }}-${{ steps.vcpkg-commit.outputs.sha }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'overlays/**') }}
+        key: vcpkg-${{ matrix.os }}-${{ steps.runner-image.outputs.version }}-${{ steps.vcpkg-commit.outputs.sha }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'overlays/**', 'triplets/**') }}
         restore-keys: |
           vcpkg-${{ matrix.os }}-${{ steps.runner-image.outputs.version }}-${{ steps.vcpkg-commit.outputs.sha }}-
 
@@ -80,9 +80,16 @@ jobs:
     - if: matrix.os == 'windows-latest'
       name: Build Windows
       run: |
-        mkdir ${{ github.workspace }}/release
-        cmake -A Win32 -B ${{ github.workspace }}/build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -S ${{ github.workspace }} -DOUTDIR=${{ github.workspace }}/release -DCMAKE_TOOLCHAIN_FILE=${{ env.VCPKG_ROOT }}/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET:STRING=x86-windows-static
-        cmake --build ${{ github.workspace }}/build --config ${{ matrix.build_type }} --target csgo srcds csgo_gc
+        New-Item -ItemType Directory -Path "$env:GITHUB_WORKSPACE/release"
+        cmake -G "Visual Studio 17 2022" -A Win32 -T v143 `
+          -S "$env:GITHUB_WORKSPACE" -B "$env:GITHUB_WORKSPACE/build" `
+          "-DOUTDIR=$env:GITHUB_WORKSPACE/release" `
+          "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
+          "-DVCPKG_OVERLAY_TRIPLETS=$env:GITHUB_WORKSPACE/triplets" `
+          -DVCPKG_TARGET_TRIPLET=x86-windows-static-win7
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        cmake --build "$env:GITHUB_WORKSPACE/build" --config ${{ matrix.build_type }} --target csgo srcds csgo_gc
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
     - name: Package
       shell: bash
@@ -102,7 +109,7 @@ jobs:
         case "${{ matrix.os }}" in
           ubuntu-latest)  TRIPLET=x86-linux ;;
           macos-15)       TRIPLET=x64-osx ;;
-          windows-latest) TRIPLET=x86-windows-static ;;
+          windows-latest) TRIPLET=x86-windows-static-win7 ;;
         esac
         VCPKG_SHARE="$GITHUB_WORKSPACE/build/vcpkg_installed/$TRIPLET/share"
         for portdir in "$VCPKG_SHARE"/*/; do

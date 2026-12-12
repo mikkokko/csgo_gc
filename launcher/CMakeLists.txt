@@ -44,6 +44,13 @@ function(launcher_target NAME DEDICATED)
     # this is now statically linked
     target_link_libraries(${NAME} PRIVATE csgo_gc)
 
+    if (VCPKG_TARGET_TRIPLET STREQUAL "x86-windows-static-win7")
+        add_custom_command(TARGET ${NAME} POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" "-DLINKER=${CMAKE_LINKER}" "-DIMAGE=$<TARGET_FILE:${NAME}>"
+                -P "${PROJECT_SOURCE_DIR}/../cmake/check_win7_imports.cmake"
+            VERBATIM)
+    endif()
+
     if (OUTDIR)
         add_custom_command(TARGET ${NAME} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy
