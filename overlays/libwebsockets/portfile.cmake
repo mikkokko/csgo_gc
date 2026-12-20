@@ -131,8 +131,11 @@ string(COMPARE EQUAL "${VCPKG_CRT_LINKAGE}" "static" STATIC_CRT)
 # option(LWS_WITH_LWS_DSH "Support lws_dsh_t Disordered Shared Heap" OFF)
 ##
 
-set(EXTRA_ARGS)
-if(NOT VCPKG_TARGET_ARCHITECTURE STREQUAL "wasm32")
+# The inventory editor uses the default event loop. Libuv additionally pulls
+# Windows 8+ imports into the Windows executables, even when it is not selected.
+if(VCPKG_TARGET_IS_WINDOWS OR VCPKG_TARGET_ARCHITECTURE STREQUAL "wasm32")
+    set(EXTRA_ARGS "-DLWS_WITH_LIBUV=OFF")
+else()
     set(EXTRA_ARGS "-DLWS_WITH_LIBUV=ON")
 endif()
 
