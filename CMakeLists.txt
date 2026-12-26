@@ -53,11 +53,7 @@ else()
     add_compile_options(-fpic -fvisibility=hidden)
 
     if (NOT APPLE)
-        add_link_options(-Wl,--no-undefined -z noexecstack)
-    endif()
-
-    if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        add_link_options(-static-libstdc++ -static-libgcc)
+        add_link_options(-Wl,--no-undefined -z noexecstack -static-libstdc++ -static-libgcc)
     endif()
 endif()
 
