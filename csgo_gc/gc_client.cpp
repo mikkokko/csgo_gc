@@ -86,6 +86,33 @@ void ClientGC::HandleMessage(uint32_t type, const void *data, uint32_t size)
         switch (messageRead.TypeUnmasked())
         {
 #ifdef _WIN32
+        case k_EMsgGCCStrike15_v2_Party_Unregister:
+            SdvigRequest(std::format("unregister {}", AccountId()));
+            break;
+        case k_EMsgGCCStrike15_v2_Party_Search:
+        {
+            CMsgGCCStrike15_v2_Party_Search request;
+            if (!messageRead.ReadProtobuf(request))
+                break;
+            auto query = std::format("nearby {} {} {}", AccountId(), request.launcher(), request.game_type());
+            for (auto group : request.grps())
+                query += " " + std::to_string(group);
+            std::istringstream rows(SdvigRequest(query));
+            CMsgGCCStrike15_v2_Party_SearchResults results;
+            uint32_t owner, party, mode, group, apr, ark;
+            while (rows >> owner >> party >> mode >> group >> apr >> ark)
+            {
+                auto *entry = results.add_entries();
+                entry->set_accountid(owner);
+                entry->set_id(party);
+                entry->set_game_type(mode);
+                entry->set_grp(group);
+                entry->set_apr(apr);
+                entry->set_ark(ark);
+            }
+            SendMessageToGame(false, k_EMsgGCCStrike15_v2_Party_Search, results);
+            break;
+        }
         case k_EMsgGCCStrike15_v2_MatchmakingStart:
             SdvigSearch(&messageRead);
             break;
@@ -850,6 +877,10 @@ void ClientGC::OnPartyRegister(GCMessageRead &messageRead)
     response.set_launcher(message.launcher());
     response.set_game_type(message.game_type());
 
+#ifdef _WIN32
+    SdvigRequest(std::format("register {} {} {} {} {} {} {}", AccountId(), lobbyId,
+        response.launcher(), response.game_type(), response.grp(), response.apr(), response.ark()));
+#endif
     SendMessageToGame(false, k_EMsgGCCStrike15_v2_Party_Register, response);
 }
 
