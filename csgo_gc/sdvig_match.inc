@@ -79,9 +79,7 @@ void ClientGC::SdvigSearch(GCMessageRead *start) {
     m_lastPhase=phase;
     Platform::Print("[SD23] State {}\n",phase);
     CMsgGCCStrike15_v2_MatchmakingGC2ClientUpdate update;
-    update.set_matchmaking(phase=="idle"?0:1);
-    SendMessageToGame(false,k_EMsgGCCStrike15_v2_MatchmakingGC2ClientUpdate,update);
-    if(phase=="offer" && match){
+    if (phase == "offer" && match) {
         std::string srvIp = "127.0.0.1";
         uint32_t srvPort = 27016;
         uint32_t ipInt = 0x7f000001u;
@@ -103,6 +101,19 @@ void ClientGC::SdvigSearch(GCMessageRead *start) {
         while (reply >> id) m_lastOfferAccounts.push_back(id);
         if (m_lastOfferAccounts.empty()) m_lastOfferAccounts.push_back(AccountId());
 
+        // Matchmaking state 1 (waiting) then 4 (match ready / native ACCEPT popup)
+        update.set_matchmaking(1);
+        update.add_waiting_account_id_sessions(AccountId());
+        SendMessageToGame(false, k_EMsgGCCStrike15_v2_MatchmakingGC2ClientUpdate, update);
+
+        update.Clear();
+        update.set_matchmaking(4);
+        for (uint32_t acc : m_lastOfferAccounts) {
+            update.add_waiting_account_id_sessions(acc);
+            update.add_ongoingmatch_account_id_sessions(acc);
+        }
+        SendMessageToGame(false, k_EMsgGCCStrike15_v2_MatchmakingGC2ClientUpdate, update);
+
         CMsgGCCStrike15_v2_MatchmakingGC2ClientReserve res;
         res.set_serverid(0x0140000000000001ull + (match & 0xffffull));
         res.set_reservationid(match);
@@ -113,10 +124,14 @@ void ClientGC::SdvigSearch(GCMessageRead *start) {
         auto *r = res.mutable_reservation();
         r->set_game_type(m_searchMode);
         r->set_match_id(match);
-        r->set_server_version(1176);
+        r->set_server_version(13764);
         for (uint32_t acc : m_lastOfferAccounts) r->add_account_ids(acc);
-        Platform::Print("[SD20] Reserve sent {}:{} res={} accs={}\n", srvIp, srvPort, match, m_lastOfferAccounts.size());
+        Platform::Print("[SD20] ACCEPT state=4 + Reserve sent {}:{} res={} ver=13764 accs={}\n",
+            srvIp, srvPort, match, m_lastOfferAccounts.size());
         SendMessageToGame(false, k_EMsgGCCStrike15_v2_MatchmakingGC2ClientReserve, res);
+    } else {
+        update.set_matchmaking(phase == "idle" ? 0 : 1);
+        SendMessageToGame(false, k_EMsgGCCStrike15_v2_MatchmakingGC2ClientUpdate, update);
     }
 }
 
@@ -135,6 +150,15 @@ void ClientGC::SdvigOnServerPing(GCMessageRead *messageRead) {
             && dot1 == '.' && dot2 == '.' && dot3 == '.'
             && a < 256 && b < 256 && c < 256 && d < 256)
             ipInt = (a << 24) | (b << 16) | (c << 8) | d;
+
+        CMsgGCCStrike15_v2_MatchmakingGC2ClientUpdate update;
+        update.set_matchmaking(4);
+        for (uint32_t acc : m_lastOfferAccounts) {
+            update.add_waiting_account_id_sessions(acc);
+            update.add_ongoingmatch_account_id_sessions(acc);
+        }
+        SendMessageToGame(false, k_EMsgGCCStrike15_v2_MatchmakingGC2ClientUpdate, update);
+
         CMsgGCCStrike15_v2_MatchmakingGC2ClientReserve res;
         res.set_serverid(0x0140000000000001ull + (m_lastOfferMatch & 0xffffull));
         res.set_reservationid(m_lastOfferMatch);
@@ -145,9 +169,9 @@ void ClientGC::SdvigOnServerPing(GCMessageRead *messageRead) {
         auto *r = res.mutable_reservation();
         r->set_game_type(m_searchMode);
         r->set_match_id(m_lastOfferMatch);
-        r->set_server_version(1176);
+        r->set_server_version(13764);
         for (uint32_t acc : m_lastOfferAccounts) r->add_account_ids(acc);
-        Platform::Print("[SD20] Re-sent Reserve on ping -> {}:{}\n", m_lastOfferIp, m_lastOfferPort);
+        Platform::Print("[SD20] Re-sent state=4 + Reserve on ping -> {}:{}\n", m_lastOfferIp, m_lastOfferPort);
         SendMessageToGame(false, k_EMsgGCCStrike15_v2_MatchmakingGC2ClientReserve, res);
     }
 }
