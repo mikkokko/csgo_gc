@@ -429,10 +429,17 @@ void ClientGC::BuildMatchmakingHello(CMsgGCCStrike15_v2_MatchmakingGC2ClientHell
     message.set_account_id(AccountId());
 
     // this is the state of csgo matchmaking in 2024
+#ifdef _WIN32
+    message.mutable_global_stats()->set_players_online(m_sdvigPlayersOnline);
+    message.mutable_global_stats()->set_servers_online(m_sdvigServersOnline);
+    message.mutable_global_stats()->set_players_searching(m_sdvigPlayersSearching);
+    message.mutable_global_stats()->set_servers_available(m_sdvigServersOnline);
+#else
     message.mutable_global_stats()->set_players_online(0);
     message.mutable_global_stats()->set_servers_online(0);
     message.mutable_global_stats()->set_players_searching(0);
     message.mutable_global_stats()->set_servers_available(0);
+#endif
     message.mutable_global_stats()->set_ongoing_matches(0);
     message.mutable_global_stats()->set_search_time_avg(0);
 
@@ -514,6 +521,23 @@ void ClientGC::OnClientHello(GCMessageRead &messageRead)
     }
 
     // we don't care about anything in this message, just reply
+#ifdef _WIN32
+    {
+        std::istringstream helloReply(SdvigRequest(std::format("hello {}", AccountId())));
+        std::string status;
+        int primeFlag = 0;
+        uint32_t online = 0, searching = 0, servers = 0;
+        if ((helloReply >> status >> primeFlag >> online >> searching >> servers) && status == "ok")
+        {
+            m_sdvigPrime = (primeFlag != 0);
+            m_sdvigPlayersOnline = online;
+            m_sdvigPlayersSearching = searching;
+            m_sdvigServersOnline = servers;
+            Platform::Print("[SD20] Synced: prime={} users={} queue={} servers={}\n",
+                m_sdvigPrime ? 1 : 0, m_sdvigPlayersOnline, m_sdvigPlayersSearching, m_sdvigServersOnline);
+        }
+    }
+#endif
     CMsgCStrike15Welcome csWelcome;
     BuildCSWelcome(csWelcome);
 
@@ -529,9 +553,6 @@ void ClientGC::OnClientHello(GCMessageRead &messageRead)
     // however we have everything at our fingertips so send it right away
     // mikkotodo is this even needed? k_EMsgGCClientWelcome should have it all already
     SendMessageToGame(false, k_EMsgGCCStrike15_v2_MatchmakingGC2ClientHello, mmHello);
-
-    // Auto-register/sync player with Sdvig20 backend on login
-    SdvigRequest(std::format("hello {}", AccountId()));
 
     // send all ranks here as well, it's a bit back and forth with real gc
     SendRankUpdate();

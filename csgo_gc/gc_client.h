@@ -34,6 +34,10 @@ private:
     std::string m_lastPhase;
     std::chrono::steady_clock::time_point m_nextPoll{};
     uint32_t m_searchMode{};
+    bool m_sdvigPrime{};
+    uint32_t m_sdvigPlayersOnline{};
+    uint32_t m_sdvigPlayersSearching{};
+    uint32_t m_sdvigServersOnline{};
 #endif
     void HandleEvent(GCEvent type, uint64_t id, std::vector<uint8_t> &&buffer) override;
 
