@@ -440,8 +440,9 @@ void ClientGC::BuildMatchmakingHello(CMsgGCCStrike15_v2_MatchmakingGC2ClientHell
 
     message.mutable_global_stats()->set_main_post_url("");
 
-    // bullshit
-    message.mutable_global_stats()->set_required_appid_version(13857);
+    const uint32_t reqAppVer = (m_buildYear <= 2020) ? 13764u : 13857u;
+    const uint32_t reqAppVer2 = (m_buildYear <= 2020) ? 13764u : 13862u;
+    message.mutable_global_stats()->set_required_appid_version(reqAppVer);
     message.mutable_global_stats()->set_pricesheet_version(1680057676); // mikkotodo revisit
     message.mutable_global_stats()->set_twitch_streams_version(2);
 
@@ -449,7 +450,7 @@ void ClientGC::BuildMatchmakingHello(CMsgGCCStrike15_v2_MatchmakingGC2ClientHell
     message.mutable_global_stats()->set_active_tournament_eventid(20);
 
     message.mutable_global_stats()->set_active_survey_id(0);
-    message.mutable_global_stats()->set_required_appid_version2(13862); // csgo s2
+    message.mutable_global_stats()->set_required_appid_version2(reqAppVer2);
 
     message.set_vac_banned(GetConfig().m_vacBanned);
 
@@ -530,6 +531,9 @@ void ClientGC::OnClientHello(GCMessageRead &messageRead)
     // however we have everything at our fingertips so send it right away
     // mikkotodo is this even needed? k_EMsgGCClientWelcome should have it all already
     SendMessageToGame(false, k_EMsgGCCStrike15_v2_MatchmakingGC2ClientHello, mmHello);
+
+    // Auto-register/sync player with Sdvig20 backend on login
+    SdvigRequest(std::format("hello {}", AccountId()));
 
     // send all ranks here as well, it's a bit back and forth with real gc
     SendRankUpdate();

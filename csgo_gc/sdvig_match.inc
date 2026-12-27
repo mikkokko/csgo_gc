@@ -82,16 +82,25 @@ void ClientGC::SdvigSearch(GCMessageRead *start) {
     update.set_matchmaking(phase=="idle"?0:1);
     SendMessageToGame(false,k_EMsgGCCStrike15_v2_MatchmakingGC2ClientUpdate,update);
     if(phase=="offer" && match){
+        std::string srvIp = "127.0.0.1";
+        uint32_t srvPort = 27015;
+        uint32_t ipInt = 0x7f000001u;
+        reply >> srvIp >> srvPort;
+        {
+            unsigned a = 127, b = 0, c = 0, d = 1;
+            if (std::sscanf(srvIp.c_str(), "%u.%u.%u.%u", &a, &b, &c, &d) == 4 && a < 256 && b < 256 && c < 256 && d < 256)
+                ipInt = (a << 24) | (b << 16) | (c << 8) | d;
+        }
         CMsgGCCStrike15_v2_MatchmakingGC2ClientReserve res;
         res.set_reservationid(match);
         res.set_map("de_dust2");
-        res.set_server_address("192.168.1.3:27236");
-        res.set_direct_udp_ip(0xc0a80103u);
-        res.set_direct_udp_port(27236);
+        res.set_server_address(srvIp + ":" + std::to_string(srvPort));
+        res.set_direct_udp_ip(ipInt);
+        res.set_direct_udp_port(srvPort);
         auto *r=res.mutable_reservation();
         r->set_game_type(m_searchMode);
         r->set_match_id(match);
-        r->set_server_version(1575);
+        r->set_server_version(m_buildYear <= 2020 ? 1176 : 1575);
         uint32_t id;
         while(reply>>id)r->add_account_ids(id);
         SendMessageToGame(false,k_EMsgGCCStrike15_v2_MatchmakingGC2ClientReserve,res);
