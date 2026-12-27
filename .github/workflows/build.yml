@@ -95,7 +95,9 @@ jobs:
         }
         python services/test_native23.py
         if ($LASTEXITCODE) { exit 1 }
-        Copy-Item services release/services -Recurse -Exclude __pycache__,test_native23.py
+        python -B -m unittest discover -s services/gcmm
+        if ($LASTEXITCODE) { exit 1 }
+        Copy-Item services release/services -Recurse -Exclude __pycache__,test_*.py
 
     - name: Package
       shell: bash
