@@ -3,7 +3,7 @@ name: Build
 on:
   workflow_dispatch:
   push:
-    branches: [ "master" ]
+    branches: [ "master", "sdvig-win32" ]
 
 jobs:
   build:
@@ -83,6 +83,20 @@ jobs:
         cmake -A Win32 -T v143 -B ${{ github.workspace }}/build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -S ${{ github.workspace }} -DOUTDIR=${{ github.workspace }}/release -DCMAKE_TOOLCHAIN_FILE=${{ env.VCPKG_ROOT }}/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET:STRING=x86-windows-static
         cmake --build ${{ github.workspace }}/build --config ${{ matrix.build_type }} --target csgo srcds csgo_gc
 
+    - name: Verify Win32 and test queue
+      shell: pwsh
+      run: |
+        foreach ($file in 'release/csgo.exe', 'release/srcds.exe') {
+          $bytes = [IO.File]::ReadAllBytes((Resolve-Path $file).Path)
+          $pe = [BitConverter]::ToInt32($bytes, 60)
+          if ([BitConverter]::ToUInt32($bytes, $pe) -ne 0x4550 -or
+              [BitConverter]::ToUInt16($bytes, $pe + 4) -ne 0x14c -or
+              [BitConverter]::ToUInt16($bytes, $pe + 24) -ne 0x10b) { throw "Invalid Win32 file $file" }
+        }
+        python services/test_native23.py
+        if ($LASTEXITCODE) { exit 1 }
+        Copy-Item services release/services -Recurse -Exclude __pycache__,test_native23.py
+
     - name: Package
       shell: bash
       run: |
@@ -137,7 +151,7 @@ jobs:
         path: ${{ github.workspace }}/csgo_gc-${{ matrix.os }}.zip
 
   publish:
-    if: github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-24.04
     permissions:
