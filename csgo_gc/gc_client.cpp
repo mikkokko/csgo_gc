@@ -117,10 +117,14 @@ void ClientGC::HandleMessage(uint32_t type, const void *data, uint32_t size)
         case k_EMsgGCCStrike15_v2_MatchmakingStart:
             SdvigSearch(&messageRead);
             break;
+        case k_EMsgGCCStrike15_v2_MatchmakingClient2ServerPing:
+            SdvigOnServerPing(&messageRead);
+            break;
         case k_EMsgGCCStrike15_v2_MatchmakingStop:
             if (!m_searchKey.empty()) SdvigRequest("stop " + m_searchKey);
             m_searchKey.clear();
             m_lastPhase.clear();
+            m_lastOfferMatch = 0;
             {
                 CMsgGCCStrike15_v2_MatchmakingGC2ClientUpdate update;
                 update.set_matchmaking(0);

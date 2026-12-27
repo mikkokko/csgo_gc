@@ -30,8 +30,13 @@ private:
     uint64_t m_searchLobby{};
     std::vector<uint32_t> m_searchParty;
     void SdvigSearch(GCMessageRead *start);
+    void SdvigOnServerPing(GCMessageRead *messageRead);
     std::string m_searchKey;
     std::string m_lastPhase;
+    std::string m_lastOfferIp;
+    uint32_t m_lastOfferPort{};
+    uint64_t m_lastOfferMatch{};
+    std::vector<uint32_t> m_lastOfferAccounts;
     std::chrono::steady_clock::time_point m_nextPoll{};
     uint32_t m_searchMode{};
     bool m_sdvigPrime{};
