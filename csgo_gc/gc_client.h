@@ -5,6 +5,7 @@
 #include "inventory.h"
 
 class GCMessageRead;
+class ISteamMatchmaking;
 
 class CMsgClientWelcome;
 class CMsgCStrike15Welcome;
@@ -19,11 +20,15 @@ struct AuthTicket
 class ClientGC final : public SharedGC
 {
 public:
-    ClientGC(uint64_t steamId);
+    ClientGC(uint64_t steamId, ISteamMatchmaking *lobbies);
     ~ClientGC();
 
 private:
+    ISteamMatchmaking *m_lobbies;
 #ifdef _WIN32
+    bool ReadParty(uint64_t lobby, std::vector<uint32_t> &members) const;
+    uint64_t m_searchLobby{};
+    std::vector<uint32_t> m_searchParty;
     void SdvigSearch(GCMessageRead *start);
     std::string m_searchKey;
     std::string m_lastPhase;

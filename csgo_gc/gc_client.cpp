@@ -20,8 +20,9 @@
 // FIXME: add to protos?
 constexpr int k_EMsgGCRequestInventoryRefresh = 1050;
 
-ClientGC::ClientGC(uint64_t steamId)
-    : m_steamId{ steamId }
+ClientGC::ClientGC(uint64_t steamId, ISteamMatchmaking *lobbies)
+    : m_lobbies{ lobbies }
+    , m_steamId{ steamId }
     , m_inventory{ steamId }
 {
     // also called from ServerGC's constructor

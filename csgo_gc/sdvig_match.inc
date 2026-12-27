@@ -45,11 +45,31 @@ void ClientGC::SdvigSearch(GCMessageRead *start) {
         m_searchKey.clear();
         m_lastPhase.clear();
         m_searchMode=msg.game_type();
-        cmd=std::format("start {} {} {}",AccountId(),m_searchMode,msg.lobby_id());
-        for(auto id:msg.account_ids())if(id!=AccountId())cmd+=" "+std::to_string(id);
-        Platform::Print("[SD23] Search mode {} party {}\n",m_searchMode,msg.account_ids_size());
-    }else cmd="poll "+m_searchKey;
-    std::istringstream reply(SdvigRequest(cmd));
+        m_searchLobby = msg.lobby_id();
+        m_searchParty = {AccountId()};
+        bool valid = !m_searchLobby || ReadParty(m_searchLobby, m_searchParty);
+        for (auto id : msg.account_ids())
+            if (id != AccountId() && (m_searchParty.size() != 2 || id != m_searchParty[1]))
+                valid = false;
+        if (valid)
+        {
+            cmd = std::format("start {} {} {}", AccountId(), m_searchMode, m_searchLobby);
+            if (m_searchParty.size() == 2)
+                cmd += " " + std::to_string(m_searchParty[1]);
+            Platform::Print("[SD23] Search mode {} party {}\n", m_searchMode, m_searchParty.size());
+        }
+        else
+            Platform::Print("[SD23] Lobby owner or roster mismatch\n");
+    }
+    else
+    {
+        std::vector<uint32_t> current;
+        if (m_searchLobby && (!ReadParty(m_searchLobby, current) || current != m_searchParty))
+            cmd = "stop " + m_searchKey;
+        else
+            cmd = "poll " + m_searchKey;
+    }
+    std::istringstream reply(cmd.empty() ? std::string{} : SdvigRequest(cmd));
     std::string phase,key;
     uint64_t match=0;
     if(!(reply>>phase>>key>>match) || (phase!="queue" && phase!="offer"))phase="idle";

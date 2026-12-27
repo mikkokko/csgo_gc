@@ -136,10 +136,36 @@ void SteamGameCoordinatorProxy::AddMessage(uint32_t type, std::vector<uint8_t> &
 
 SteamGameCoordinatorProxyClient::SteamGameCoordinatorProxyClient(ISteamClient &steamClient, HSteamPipe pipe, HSteamUser user, CCallbackMgr &callbackMgr)
     : SteamGameCoordinatorProxy{ callbackMgr }
-    , m_gc{ GetUserSteamId(steamClient, pipe, user) }
+    , m_gc{ GetUserSteamId(steamClient, pipe, user),
+        steamClient.GetISteamMatchmaking(user, pipe, STEAMMATCHMAKING_INTERFACE_VERSION) }
     , m_networking{ GetSteamNetworkingMessages(steamClient, pipe, user), m_gc }
 {
 }
+
+#ifdef _WIN32
+bool ClientGC::ReadParty(uint64_t lobby, std::vector<uint32_t> &members) const
+{
+    CSteamID id{static_cast<uint64>(lobby)};
+    if (!m_lobbies || !id.IsLobby() || m_lobbies->GetLobbyOwner(id).ConvertToUint64() != m_steamId)
+        return false;
+    const int count = m_lobbies->GetNumLobbyMembers(id);
+    if (count < 1 || count > 2)
+        return false;
+    bool foundLeader = false;
+    members = {AccountId()};
+    for (int i = 0; i < count; ++i)
+    {
+        const auto member = m_lobbies->GetLobbyMemberByIndex(id, i);
+        if (!member.IsValid() || !member.BIndividualAccount())
+            return false;
+        if (member.ConvertToUint64() == m_steamId)
+            foundLeader = true;
+        else
+            members.push_back(member.GetAccountID());
+    }
+    return foundLeader && members.size() == static_cast<size_t>(count);
+}
+#endif
 
 SharedGC &SteamGameCoordinatorProxyClient::GetGC()
 {
