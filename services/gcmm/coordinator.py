@@ -515,6 +515,7 @@ class Candidate:
     endpoint: Endpoint
     account: int
     search: int
+    lobby: int | None = None
 
     @property
     def label(self) -> str:
@@ -536,6 +537,10 @@ class Candidate:
 
     def check(self, tx: Transaction, phase: str) -> None:
         status = NativeMatch._status(self.endpoint)
+        if self.lobby is not None:
+            request = status.get("request") or {}
+            if request.get("lobby_id") != str(self.lobby):
+                raise StaleOwner(f"{self.label}: lobby changed during reservation")
         if identifier(status.get("search_id"), "search_id", allow_zero=True) != self.search:
             raise StaleOwner(f"{self.label}: search owner changed")
         if status.get("phase") != phase or not self._same_reservation(tx, status):
@@ -596,13 +601,17 @@ class Coordinator(NativeMatch):
             search = identifier(status.get("search_id"), "search_id")
             request = status.get("request")
             ids = request.get("account_ids") if isinstance(request, dict) else None
+            lobby = None
             if self.duo:
                 if not isinstance(ids, list) or len(ids) != 2:
                     return []
                 roster = frozenset(account_id(value) for value in ids)
                 if len(roster) != 2 or account not in roster:
                     return []
-                identity = (roster, request.get("game_type"))
+                lobby = identifier(request.get("lobby_id"), "lobby_id", allow_zero=True)
+                if lobby in (0, UINT64_MAX):
+                    return []
+                identity = (lobby, roster, request.get("game_type"))
                 if group is not None and group != identity:
                     return []
                 group = identity
@@ -616,7 +625,7 @@ class Coordinator(NativeMatch):
             if account in seen:
                 raise GCMMError("multiple client endpoints report the same real account")
             seen.add(account)
-            result.append(Candidate(endpoint, account, search))
+            result.append(Candidate(endpoint, account, search, lobby))
         return result[:self.players] if len(result) >= self.players else []
 
     def run_once(self, search_timeout: float = 0.0) -> Transaction:

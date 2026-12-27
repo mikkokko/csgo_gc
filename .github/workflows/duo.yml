@@ -2,7 +2,7 @@ name: GCMM duo compatibility
 on:
   push:
     branches: [sdvig-win32]
-    paths: ['services/gcmm/**', '.github/workflows/duo.yml']
+    paths: ['services/gcmm/**', '.github/workflows/duo.yml', '.github/duo-lobby.patch']
 permissions:
   contents: read
 jobs:
@@ -18,6 +18,8 @@ jobs:
           ref: 421babc6e4703216214f40a6761b87e4370d75d1
           path: engine
           persist-credentials: false
+      - name: Export native lobby ID in client status
+        run: git -C engine apply --ignore-space-change ../.github/duo-lobby.patch
       - name: Test duo coordinator
         run: python -B -m unittest discover -s services/gcmm
       - name: Configure pinned GCMM endpoints

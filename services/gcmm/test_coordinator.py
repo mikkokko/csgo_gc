@@ -117,6 +117,7 @@ class Client:
         self.phase = "searching"
         self.reservation = None
         self.party = [account]
+        self.lobby = "109775241012345678"
         self.game_type = 462552584  # Real 1575 request; low nibble 8, not offer 4104.
         self.version = 13881
         self.prepares = []
@@ -131,7 +132,7 @@ class Client:
         if name == "gcmm_status":
             return ok("client", enabled=True, steam_id=str(76561197960265728 + self.account),
                       account_id=self.account, search_id=str(self.search), phase=self.phase,
-                      request={"account_ids": self.party, "game_type": self.game_type,
+                      request={"account_ids": self.party, "lobby_id": self.lobby, "game_type": self.game_type,
                                "client_version": self.version}, reservation=copy.deepcopy(self.reservation))
         if int(args["search_id"]) != self.search:
             raise gcmm.StaleOwner("client rejects stale search id")
@@ -235,9 +236,26 @@ class CoordinatorTests(unittest.TestCase):
         self.clients[1].party = [roster[1], 999999]
         self.assertEqual(coordinator.discover(), [])
         self.clients[1].party = roster[::-1]
+        self.clients[1].lobby = "12"
+        self.assertEqual(coordinator.discover(), [])
+        self.clients[1].lobby = self.clients[0].lobby
         self.clock.on_sleep = self.accept_all
         coordinator.run_once(search_timeout=1)
         self.assertTrue(all(c.commits for c in self.clients))
+
+    def test_duo_only_one_accepts(self):
+        self.clients = self.clients[:2]
+        for client in self.clients:
+            client.party = [c.account for c in self.clients]
+        def accept_one():
+            with self.server.lock:
+                if self.server.roster:
+                    self.server.roster[self.clients[0].account] = 2
+        self.clock.on_sleep = accept_one
+        with self.assertRaises(gcmm.GCMMError):
+            self.coordinator(players=2, duo=True).run_once(search_timeout=1)
+        self.assertTrue(self.server.releases)
+        self.assertTrue(all(not c.commits for c in self.clients))
 
     def test_party_fails_before_reserving_anything(self):
         self.clients[0].party.append(999999)

@@ -1,0 +1,11 @@
+--- a/csgo_gc/gcmm_client.cpp
++++ b/csgo_gc/gcmm_client.cpp
+@@ -119,7 +119,7 @@
+         if (i) json << ',';
+         json << m_gcmmRequest.account_ids(i);
+     }
+-    json << "],\"game_type\":" << m_gcmmRequest.game_type()
++    json << "],\"lobby_id\":\"" << m_gcmmRequest.lobby_id() << "\",\"game_type\":" << m_gcmmRequest.game_type()
+         << ",\"client_version\":" << m_gcmmRequest.client_version() << "},\"reservation\":";
+     if (!m_gcmmReservation) json << "null";
+     else
