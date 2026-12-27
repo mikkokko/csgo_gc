@@ -440,9 +440,7 @@ void ClientGC::BuildMatchmakingHello(CMsgGCCStrike15_v2_MatchmakingGC2ClientHell
 
     message.mutable_global_stats()->set_main_post_url("");
 
-    const uint32_t reqAppVer = (m_buildYear <= 2020) ? 13764u : 13857u;
-    const uint32_t reqAppVer2 = (m_buildYear <= 2020) ? 13764u : 13862u;
-    message.mutable_global_stats()->set_required_appid_version(reqAppVer);
+    message.mutable_global_stats()->set_required_appid_version(13764u);
     message.mutable_global_stats()->set_pricesheet_version(1680057676); // mikkotodo revisit
     message.mutable_global_stats()->set_twitch_streams_version(2);
 
@@ -450,7 +448,7 @@ void ClientGC::BuildMatchmakingHello(CMsgGCCStrike15_v2_MatchmakingGC2ClientHell
     message.mutable_global_stats()->set_active_tournament_eventid(20);
 
     message.mutable_global_stats()->set_active_survey_id(0);
-    message.mutable_global_stats()->set_required_appid_version2(reqAppVer2);
+    message.mutable_global_stats()->set_required_appid_version2(13764u);
 
     message.set_vac_banned(GetConfig().m_vacBanned);
 
