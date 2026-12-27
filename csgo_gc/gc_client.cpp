@@ -13,6 +13,9 @@
 #include "econ_gcmessages.pb.h"
 #include "gcsdk_gcmessages.pb.h"
 #include "gcsystemmsgs.pb.h"
+#ifdef _WIN32
+#include "sdvig_match.inc"
+#endif
 
 // FIXME: add to protos?
 constexpr int k_EMsgGCRequestInventoryRefresh = 1050;
@@ -56,6 +59,10 @@ void ClientGC::HandleEvent(GCEvent type, uint64_t id, std::vector<uint8_t> &&buf
         break;
 
     case GCEvent::Tick:
+#ifdef _WIN32
+        if (!m_searchKey.empty() && std::chrono::steady_clock::now() >= m_nextPoll)
+            SdvigSearch(nullptr);
+#endif
         InventoryUpdate();
         break;
 
@@ -78,6 +85,21 @@ void ClientGC::HandleMessage(uint32_t type, const void *data, uint32_t size)
     {
         switch (messageRead.TypeUnmasked())
         {
+#ifdef _WIN32
+        case k_EMsgGCCStrike15_v2_MatchmakingStart:
+            SdvigSearch(&messageRead);
+            break;
+        case k_EMsgGCCStrike15_v2_MatchmakingStop:
+            if (!m_searchKey.empty()) SdvigRequest("stop " + m_searchKey);
+            m_searchKey.clear();
+            m_lastPhase.clear();
+            {
+                CMsgGCCStrike15_v2_MatchmakingGC2ClientUpdate update;
+                update.set_matchmaking(0);
+                SendMessageToGame(false, k_EMsgGCCStrike15_v2_MatchmakingGC2ClientUpdate, update);
+            }
+            break;
+#endif
         case k_EMsgGCClientHello:
         case k_EMsgGCClientHelloPW:
         case k_EMsgGCClientHelloR2:

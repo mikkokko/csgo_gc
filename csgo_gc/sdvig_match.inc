@@ -1,0 +1,79 @@
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <winhttp.h>
+#include <sstream>
+#pragma comment(lib,"winhttp.lib")
+#undef SendMessage
+#undef GetMessage
+#undef CreateEvent
+#undef ERROR
+namespace {
+struct SdvigHandle {
+    HINTERNET h;
+    ~SdvigHandle(){ if(h) WinHttpCloseHandle(h); }
+};
+std::string SdvigRequest(std::string body) {
+    SdvigHandle session{WinHttpOpen(L"Sdvig",WINHTTP_ACCESS_TYPE_NO_PROXY,nullptr,nullptr,0)};
+    if(!session.h) return {};
+    WinHttpSetTimeouts(session.h,500,500,500,3000);
+    SdvigHandle conn{WinHttpConnect(session.h,L"127.0.0.1",8783,0)};
+    if(!conn.h) return {};
+    SdvigHandle req{WinHttpOpenRequest(conn.h,L"POST",L"/match",nullptr,nullptr,nullptr,0)};
+    if(!req.h) return {};
+    DWORD policy=WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+    WinHttpSetOption(req.h,WINHTTP_OPTION_REDIRECT_POLICY,&policy,sizeof(policy));
+    DWORD size=static_cast<DWORD>(body.size());
+    if(!WinHttpSendRequest(req.h,L"Content-Type: application/octet-stream",-1L,body.data(),size,size,0)
+        || !WinHttpReceiveResponse(req.h,nullptr))return {};
+    char buf[256]; DWORD n=0;
+    std::string result;
+    while(WinHttpReadData(req.h,buf,sizeof(buf),&n)&&n){
+        result.append(buf,n);
+        if(result.size()>512)return {};
+    }
+    return result;
+}
+}
+void ClientGC::SdvigSearch(GCMessageRead *start) {
+    std::string cmd;
+    if(start){
+        CMsgGCCStrike15_v2_MatchmakingStart msg;
+        if(!start->ReadProtobuf(msg))return;
+        if(!m_searchKey.empty())SdvigRequest("stop "+m_searchKey);
+        m_searchKey.clear();
+        m_lastPhase.clear();
+        m_searchMode=msg.game_type();
+        cmd=std::format("start {} {} {}",AccountId(),m_searchMode,msg.lobby_id());
+        for(auto id:msg.account_ids())if(id!=AccountId())cmd+=" "+std::to_string(id);
+        Platform::Print("[SD23] Search mode {} party {}\n",m_searchMode,msg.account_ids_size());
+    }else cmd="poll "+m_searchKey;
+    std::istringstream reply(SdvigRequest(cmd));
+    std::string phase,key;
+    uint64_t match=0;
+    if(!(reply>>phase>>key>>match) || (phase!="queue" && phase!="offer"))phase="idle";
+    m_searchKey=phase=="idle"?"":key;
+    m_nextPoll=std::chrono::steady_clock::now()+std::chrono::seconds(1);
+    if(phase==m_lastPhase)return;
+    m_lastPhase=phase;
+    Platform::Print("[SD23] State {}\n",phase);
+    CMsgGCCStrike15_v2_MatchmakingGC2ClientUpdate update;
+    update.set_matchmaking(phase=="idle"?0:1);
+    SendMessageToGame(false,k_EMsgGCCStrike15_v2_MatchmakingGC2ClientUpdate,update);
+    if(phase=="offer" && match){
+        CMsgGCCStrike15_v2_MatchmakingGC2ClientReserve res;
+        res.set_reservationid(match);
+        res.set_map("de_dust2");
+        res.set_server_address("192.168.1.3:27236");
+        res.set_direct_udp_ip(0xc0a80103u);
+        res.set_direct_udp_port(27236);
+        auto *r=res.mutable_reservation();
+        r->set_game_type(m_searchMode);
+        r->set_match_id(match);
+        r->set_server_version(1575);
+        uint32_t id;
+        while(reply>>id)r->add_account_ids(id);
+        SendMessageToGame(false,k_EMsgGCCStrike15_v2_MatchmakingGC2ClientReserve,res);
+    }
+}

@@ -23,6 +23,13 @@ public:
     ~ClientGC();
 
 private:
+#ifdef _WIN32
+    void SdvigSearch(GCMessageRead *start);
+    std::string m_searchKey;
+    std::string m_lastPhase;
+    std::chrono::steady_clock::time_point m_nextPoll{};
+    uint32_t m_searchMode{};
+#endif
     void HandleEvent(GCEvent type, uint64_t id, std::vector<uint8_t> &&buffer) override;
 
     // event handlers
