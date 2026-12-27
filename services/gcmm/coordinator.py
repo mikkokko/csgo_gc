@@ -584,11 +584,56 @@ class Coordinator(NativeMatch):
             raise ValueError("duplicate client RCON endpoint")
         self.clients = clients
 
+    def start_duo(self, lobby, leader, statuses):
+        if not self.duo or len(statuses) != 2 or not 0 < lobby < UINT64_MAX:
+            raise GCMMError("invalid duo lobby")
+        accounts = [account_id(s["account_id"]) for s in statuses]
+        if leader not in accounts or accounts[0] == accounts[1]:
+            raise GCMMError("invalid duo leader or duplicate account")
+        partner = accounts[1 - accounts.index(leader)]
+        mode = self.game_type
+        for account, status in zip(accounts, statuses):
+            if status["phase"] == "idle":
+                continue
+            request = status["request"]
+            if (account != leader or status["phase"] != "searching"
+                    or request.get("lobby_id") != str(lobby)
+                    or sorted(request.get("account_ids", [])) != sorted(accounts)
+                    or request.get("client_version") != self.server_version):
+                raise GCMMError("incompatible active search")
+            mode = request.get("game_type")
+            if type(mode) is not int or not 0 <= mode <= 0xffffffff or mode & 15 != 8:
+                raise GCMMError("competitive search required")
+        started = []
+        try:
+            for idx in (accounts.index(leader), accounts.index(partner)):
+                if statuses[idx]["phase"] != "idle":
+                    continue
+                previous = identifier(statuses[idx]["search_id"], "search_id", allow_zero=True)
+                reply = self.clients[idx].command(
+                    f"gcmm_start lobby={lobby} leader={leader} partner={partner} previous={previous} game_type={mode}")
+                if reply.get("phase") != "searching" or reply.get("search_id") != str(previous + 1):
+                    raise GCMMError("duo search was not acknowledged")
+                started.append((self.clients[idx], previous + 1))
+                statuses[idx] = reply
+        except Exception:
+            for endpoint, search in started:
+                try:
+                    endpoint.command(f"gcmm_cancel search_id={search}")
+                except Exception as error:
+                    LOG.warning("Could not roll back duo search: %s", error)
+            raise
+
     def discover(self) -> list[Candidate]:
         server = self._status(self.server)
         if server.get("active") is True:
             return []
         statuses = self._parallel(self.clients, self._status)
+        if self.duo and sorted(s.get("phase", "") for s in statuses) == ["idle", "searching"]:
+            host = next(s for s in statuses if s["phase"] == "searching")
+            request = host.get("request") or {}
+            if len(request.get("account_ids", [])) == 2 and request.get("lobby_id"):
+                self.start_duo(identifier(request["lobby_id"], "lobby_id"), host["account_id"], statuses)
         result, seen = [], set()
         group = None
         for endpoint, status in zip(self.clients, statuses):
@@ -649,6 +694,8 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--game-address", required=True, help="native game server IPv4:port, reachable by every client")
     result.add_argument("--map", dest="map_name", required=True, help="map already configured on the dedicated server")
     result.add_argument("--duo", action="store_true", help="require the same two accounts on both clients")
+    result.add_argument("--start-duo", nargs=2, type=int, metavar=("LOBBY", "LEADER"),
+                        help="start one verified pair, then run one match")
     result.add_argument("--players", type=int, default=10, help="real participants required (default 10); use 1 explicitly for smoke validation")
     result.add_argument("--game-type", type=int, default=4104)
     result.add_argument("--server-version", type=int, default=13881)
@@ -692,9 +739,13 @@ def main(argv: list[str] | None = None) -> int:
                                   accept_timeout=arguments.accept_timeout)
         if arguments.players == 1:
             LOG.warning("Explicit one-real-account smoke profile; this does not validate ten real clients")
+        if arguments.start_duo:
+            if coordinator._status(server).get("active") is not False:
+                raise GCMMError("server unavailable")
+            coordinator.start_duo(*arguments.start_duo, coordinator._parallel(clients, coordinator._status))
         while True:
             coordinator.run_once(arguments.search_timeout)
-            if arguments.once:
+            if arguments.once or arguments.start_duo:
                 return 0
             LOG.info("Waiting for server availability and the next real search cohort")
     except KeyboardInterrupt:

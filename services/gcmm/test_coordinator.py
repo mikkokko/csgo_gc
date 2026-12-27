@@ -134,6 +134,14 @@ class Client:
                       account_id=self.account, search_id=str(self.search), phase=self.phase,
                       request={"account_ids": self.party, "lobby_id": self.lobby, "game_type": self.game_type,
                                "client_version": self.version}, reservation=copy.deepcopy(self.reservation))
+        if name == "gcmm_start":
+            if self.phase != "idle" or args["lobby"] != self.lobby or int(args["previous"]) != self.search:
+                raise gcmm.GCMMError("invalid lobby or search")
+            self.search += 1
+            self.phase = "searching"
+            self.party = [int(args["leader"]), int(args["partner"])]
+            self.game_type = int(args["game_type"])
+            return self.command("gcmm_status")
         if int(args["search_id"]) != self.search:
             raise gcmm.StaleOwner("client rejects stale search id")
         if name == "gcmm_reserve":
@@ -242,6 +250,28 @@ class CoordinatorTests(unittest.TestCase):
         self.clock.on_sleep = self.accept_all
         coordinator.run_once(search_timeout=1)
         self.assertTrue(all(c.commits for c in self.clients))
+
+    def test_duo_leader_starts_guest(self):
+        self.clients = self.clients[:2]
+        leader, guest = self.clients
+        leader.party = [leader.account, guest.account]
+        guest.phase = "idle"
+        coordinator = self.coordinator(players=2, duo=True)
+        self.assertEqual(len(coordinator.discover()), 2)
+        self.assertEqual((leader.search, guest.search), (1, 2))
+        self.assertEqual(len(coordinator.discover()), 2)
+        self.assertEqual(guest.search, 2)
+
+    def test_duo_second_refuses(self):
+        self.clients = self.clients[:2]
+        leader, guest = self.clients
+        leader.phase = guest.phase = "idle"
+        guest.lobby = "12"
+        coordinator = self.coordinator(players=2, duo=True)
+        with self.assertRaises(gcmm.GCMMError):
+            coordinator.start_duo(int(leader.lobby), leader.account, [c.command("gcmm_status") for c in self.clients])
+        self.assertEqual(leader.phase, "idle")
+        self.assertEqual(leader.search, 2)
 
     def test_duo_only_one_accepts(self):
         self.clients = self.clients[:2]

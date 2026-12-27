@@ -1,6 +1,142 @@
+diff --git a/csgo_gc/gc_client.cpp b/csgo_gc/gc_client.cpp
+index dd1b9c8..5887f53 100644
+--- a/csgo_gc/gc_client.cpp
++++ b/csgo_gc/gc_client.cpp
+@@ -326,8 +326,9 @@ std::string UnknownParameter(std::string_view key)
+ 
+ } // namespace
+ 
+-ClientGC::ClientGC(uint64_t steamId)
++ClientGC::ClientGC(uint64_t steamId, VerifyDuo verifyDuo)
+     : m_steamId{ steamId }
++    , m_verifyDuo{ std::move(verifyDuo) }
+     , m_buildYear{ AppId::GetBuildYear() }
+     , m_inventory{ steamId }
+ {
+@@ -556,6 +557,7 @@ const ClientGC::RconCommandDef *ClientGC::RconCommands(size_t &count)
+         { "refresh_inventory", "refresh_inventory", &ClientGC::RconRefreshInventory },
+         { "save_inventory", "save_inventory", &ClientGC::RconSaveInventory },
+         { "gcmm_status", "gcmm_status", &ClientGC::RconGCMMStatus },
++        { "gcmm_start", "gcmm_start lobby=N leader=N partner=N previous=N game_type=N", &ClientGC::RconGCMMStart },
+         { "gcmm_claim", "gcmm_claim search_id=N nonce=N lease=N [ttl_ms=N]", &ClientGC::RconGCMMClaim },
+         { "gcmm_drop", "gcmm_drop search_id=N nonce=N lease=N", &ClientGC::RconGCMMDrop },
+         { "gcmm_reserve", "gcmm_reserve search_id=N reservationid=N match_id=N accounts=ids ip=a.b.c.d port=N serverid=N map=name game_type=N [nonce=N lease=N]", &ClientGC::RconGCMMReserve },
+diff --git a/csgo_gc/gc_client.h b/csgo_gc/gc_client.h
+index a1b698f..3fdf953 100644
+--- a/csgo_gc/gc_client.h
++++ b/csgo_gc/gc_client.h
+@@ -1,4 +1,5 @@
+ #pragma once
++#include <functional>
+ 
+ #include "config.h"
+ #include "gc_shared.h"
+@@ -7,7 +8,8 @@
+ class ClientGC final : public SharedGC
+ {
+ public:
+-    ClientGC(uint64_t steamId);
++    using VerifyDuo = std::function<bool(uint64_t, uint32_t, uint32_t)>;
++    ClientGC(uint64_t steamId, VerifyDuo verifyDuo = {});
+     ~ClientGC();
+     // The number of music kit MVPs to publish in the local player's round_mvp
+     // event, or 0 when nothing should be published. Returns 0 when the StatTrak
+@@ -70,6 +72,7 @@ private:
+     std::string RconMatchmakingOngoing(const RconRequest &request);
+     std::string RconMatchmakingAbandon(const RconRequest &request);
+     std::string RconGCMMStatus(const RconRequest &request);
++    std::string RconGCMMStart(const RconRequest &request);
+     std::string RconGCMMClaim(const RconRequest &request);
+     std::string RconGCMMDrop(const RconRequest &request);
+     void OnWorkerDeadline() override;
+@@ -154,6 +157,7 @@ private:
+     uint32_t AccountId() const { return m_steamId & 0xffffffff; }
+ 
+     const uint64_t m_steamId;
++    const VerifyDuo m_verifyDuo;
+     const uint32_t m_buildYear;
+ 
+     // Opt-in probe state only; retained across Hello refreshes until explicit clear or abandon.
+diff --git a/csgo_gc/gc_message_tests.cpp b/csgo_gc/gc_message_tests.cpp
+index a1d4f4e..dd4d727 100644
+--- a/csgo_gc/gc_message_tests.cpp
++++ b/csgo_gc/gc_message_tests.cpp
+@@ -5703,6 +5703,21 @@ static void StartSoloSearch(ClientGC &gc)
+     SendGCProtobuf(gc, k_EMsgGCCStrike15_v2_MatchmakingStart, request);
+ }
+ 
++static bool GCMMClientDuoStart()
++{
++    ClientGC gc{76561197960265729ull, [](uint64_t lobby, uint32_t leader, uint32_t partner) {
++        return lobby == 123 && leader == 1 && partner == 2;
++    }};
++    const std::string start = "gcmm_start lobby=123 leader=1 partner=2 previous=0 game_type=4104";
++    if (!gc.RunRconCommand("gcmm_start lobby=124 leader=1 partner=2 previous=0 game_type=4104").starts_with("ERR invalid_party"))
++        return false;
++    const auto reply = gc.RunRconCommand(start);
++    return reply.starts_with("OK ") && reply.find(R"("phase":"searching")") != std::string::npos
++        && reply.find(R"("account_ids":[1,2])") != std::string::npos
++        && gc.RunRconCommand(start).starts_with("ERR conflict")
++        && gc.RunRconCommand("gcmm_cancel search_id=1").starts_with("OK ");
++}
++
+ static bool GCMMClientClaims()
+ {
+     ClientGC gc{ 76561197960265729ull };
+@@ -5836,6 +5851,7 @@ int main(int argc, char **argv)
+         const bool valid = GCMMClientLifecycle(mode == "enabled");
+         std::printf("GCMMClientLifecycle(%s): %s\n", argv[2], valid ? "PASS" : "FAIL");
+         if (!valid || mode == "disabled") return valid ? 0 : 1;
++        if (!GCMMClientDuoStart()) return 1;
+         const bool claims = GCMMClientClaims();
+         std::printf("GCMMClientClaims: %s\n", claims ? "PASS" : "FAIL");
+         return claims ? 0 : 1;
+diff --git a/csgo_gc/gcmm_client.cpp b/csgo_gc/gcmm_client.cpp
+index 35c9fd6..7a2cbd7 100644
 --- a/csgo_gc/gcmm_client.cpp
 +++ b/csgo_gc/gcmm_client.cpp
-@@ -119,7 +119,7 @@
+@@ -96,6 +96,40 @@ bool MapName(std::string_view map)
+ }
+ }
+ 
++std::string ClientGC::RconGCMMStart(const RconRequest &request)
++{
++    if (!GetConfig().m_gcmmEnabled) return "ERR disabled GCMM is disabled";
++    Arguments args;
++    if (auto error = ArgumentsFor(request.args, {"lobby", "leader", "partner", "previous", "game_type"}, args); !error.empty())
++        return error;
++    uint64_t lobby{}, leader{}, partner{}, previous{}, mode{};
++    if (!Number(args["lobby"], lobby) || !lobby || !Number(args["previous"], previous)
++        || !Number(args["leader"], leader) || !leader || leader > UINT32_MAX
++        || !Number(args["partner"], partner) || !partner || partner > UINT32_MAX || leader == partner
++        || !Number(args["game_type"], mode) || mode > UINT32_MAX || (mode & 15) != 8)
++        return "ERR invalid_argument invalid duo request";
++    if (previous != m_gcmmSearchId || previous == UINT64_MAX || m_gcmmPhase != GCMMPhase::Idle
++        || m_probeOngoingMatch || m_gcmmReservation)
++        return "ERR conflict search unavailable";
++    const auto host = static_cast<uint32_t>(leader);
++    const auto guest = static_cast<uint32_t>(partner);
++    if ((AccountId() != host && AccountId() != guest) || !m_verifyDuo || !m_verifyDuo(lobby, host, guest))
++        return "ERR invalid_party Steam lobby mismatch";
++    m_gcmmRequest.Clear();
++    m_gcmmRequest.set_lobby_id(lobby);
++    m_gcmmRequest.add_account_ids(host);
++    m_gcmmRequest.add_account_ids(guest);
++    m_gcmmRequest.set_game_type(static_cast<uint32_t>(mode));
++    m_gcmmRequest.set_client_version(13881);
++    ++m_gcmmSearchId;
++    m_gcmmSearchNonce = SearchNonce();
++    m_gcmmPhase = GCMMPhase::Searching;
++    CMsgGCCStrike15_v2_MatchmakingGC2ClientUpdate update;
++    update.set_matchmaking(1);
++    SendMessageToGame(false, k_EMsgGCCStrike15_v2_MatchmakingGC2ClientUpdate, update);
++    return RconGCMMStatus({});
++}
++
+ std::string ClientGC::RconGCMMStatus(const RconRequest &request)
+ {
+     if (!request.args.empty()) return "ERR invalid_argument usage: gcmm_status";
+@@ -119,7 +153,7 @@ std::string ClientGC::RconGCMMStatus(const RconRequest &request)
          if (i) json << ',';
          json << m_gcmmRequest.account_ids(i);
      }
@@ -9,3 +145,30 @@
          << ",\"client_version\":" << m_gcmmRequest.client_version() << "},\"reservation\":";
      if (!m_gcmmReservation) json << "null";
      else
+diff --git a/csgo_gc/steam_hook.cpp b/csgo_gc/steam_hook.cpp
+index b307cf1..37af6fd 100644
+--- a/csgo_gc/steam_hook.cpp
++++ b/csgo_gc/steam_hook.cpp
+@@ -756,8 +756,21 @@ public:
+                 return;
+             }
+ 
++            auto *lobbies = s_actualSteamClient->GetISteamMatchmaking(user, pipe, STEAMMATCHMAKING_INTERFACE_VERSION);
++            auto verifyDuo = [lobbies](uint64_t lobby, uint32_t leader, uint32_t partner) {
++                CSteamID id{ static_cast<uint64>(lobby) };
++                if (!lobbies || !id.IsLobby() || lobbies->GetNumLobbyMembers(id) != 2)
++                    return false;
++                const auto owner = lobbies->GetLobbyOwner(id);
++                const auto a = lobbies->GetLobbyMemberByIndex(id, 0);
++                const auto b = lobbies->GetLobbyMemberByIndex(id, 1);
++                return a.IsValid() && b.IsValid() && a.BIndividualAccount() && b.BIndividualAccount()
++                    && owner.GetAccountID() == leader
++                    && ((a == owner && b.GetAccountID() == partner)
++                        || (b == owner && a.GetAccountID() == partner));
++            };
+             s_clientGC = new GCWrapper<ClientGC, NetworkingClient>{
+-                networkingMessages, pipe, user, steamId };
++                networkingMessages, pipe, user, steamId, verifyDuo };
+             s_rconServer.RegisterClient(&s_clientGC->m_gc);
+         }
+     }
