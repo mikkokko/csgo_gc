@@ -1,0 +1,51 @@
+name: GCMM duo compatibility
+on:
+  push:
+    branches: [sdvig-win32]
+    paths: ['services/gcmm/**', '.github/workflows/duo.yml']
+permissions:
+  contents: read
+jobs:
+  win32:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GT-610/csgo-gc
+          ref: 421babc6e4703216214f40a6761b87e4370d75d1
+          path: engine
+          persist-credentials: false
+      - name: Test duo coordinator
+        run: python -B -m unittest discover -s services/gcmm
+      - name: Configure pinned GCMM endpoints
+        working-directory: engine
+        run: |
+          New-Item -ItemType Directory release
+          cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -T v143 "-DOUTDIR=$PWD/release" "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" "-DVCPKG_OVERLAY_TRIPLETS=$PWD/triplets" -DVCPKG_TARGET_TRIPLET=x86-windows-static-win7 -DBUILD_TESTING=ON
+      - run: cmake --build engine/build --config Release --parallel 4
+      - run: ctest --test-dir engine/build -C Release --output-on-failure --no-tests=error
+      - name: Package separate local test kit
+        working-directory: engine
+        run: |
+          foreach ($name in 'csgo.exe','srcds.exe') {
+            $bytes = [IO.File]::ReadAllBytes("$PWD/release/$name")
+            $pe = [BitConverter]::ToInt32($bytes,60)
+            if ([BitConverter]::ToUInt32($bytes,$pe) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes,$pe+4) -ne 332) { throw "Expected x86 $name" }
+          }
+          New-Item -ItemType Directory release/csgo_gc,release/licenses
+          Copy-Item examples/*.txt release/csgo_gc
+          Copy-Item LICENSE,README.md release
+          Copy-Item build/_deps/funchook-src/distorm/COPYING release/licenses/distorm.txt
+          Copy-Item build/_deps/funchook-src/LICENSE release/licenses/funchook.txt
+          Get-ChildItem build/vcpkg_installed/x86-windows-static-win7/share/*/copyright | ForEach-Object {
+            Copy-Item $_.FullName "release/licenses/$($_.Directory.Name).txt"
+          }
+          Copy-Item ../services/gcmm release/gcmm -Recurse
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GCMM-duo-Win32-test
+          path: engine/release/
+          if-no-files-found: error
